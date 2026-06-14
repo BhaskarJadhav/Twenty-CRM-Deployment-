@@ -1,28 +1,142 @@
-# Twenty CRM — GCP Deployment
+# 🚀 Twenty CRM — Production Deployment on Google Cloud
 
-Production deployment of Twenty CRM on Google Cloud (GCE VM + Docker Compose).
+[![Deploy Twenty CRM](https://github.com/BhaskarJadhav/Twenty-CRM-Deployment-/actions/workflows/deploy.yml/badge.svg)](https://github.com/BhaskarJadhav/Twenty-CRM-Deployment-/actions/workflows/deploy.yml)
 
-## Services
+**Live Instance:** [http://35.244.61.235:3600](http://35.244.61.235:3600)
 
-| Service | Image | Port | Role |
-|---------|-------|------|------|
-| server | twentycrm/twenty:latest | 3600 | API + Frontend |
-| worker | twentycrm/twenty:latest | — | Background jobs |
-| db | postgres:16 | 5432 | Database |
-| redis | redis:7 | 6379 | Cache/Queue |
+Production-grade deployment of [Twenty CRM](https://twenty.com) on Google Cloud Platform using Docker Compose with automated CI/CD via GitHub Actions.
 
-## Quick Start (Local)
+---
 
-```bash
-cp .env.example .env
-# Edit .env with your values
-docker compose up -d
-# Visit http://localhost:3600
+## 🏗️ Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    GCE VM (e2-standard-2)                     │
+│                    Ubuntu 22.04 LTS                           │
+│                                                              │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │              Docker Compose Orchestration              │   │
+│  │                                                       │   │
+│  │  ┌─────────────┐  ┌─────────────┐  ┌────────────┐   │   │
+│  │  │   Server    │  │   Worker    │  │  Frontend   │   │   │
+│  │  │  (NestJS)   │  │ (BG Jobs)   │  │  (React)    │   │   │
+│  │  │  Port 3000  │  │  Internal   │  │  Port 3000  │   │   │
+│  │  └──────┬──────┘  └──────┬──────┘  └─────┬──────┘   │   │
+│  │         │                 │                │          │   │
+│  │  ┌──────┴─────────────────┴────────────────┘          │   │
+│  │  │                                                    │   │
+│  │  ├── PostgreSQL 16 (port 5432) — Persistent Data      │   │
+│  │  └── Redis 7 (port 6379) — Cache & Job Queue          │   │
+│  │                                                       │   │
+│  └──────────────────────────────────────────────────────┘   │
+│                         │                                    │
+│                    Port 3600 (exposed)                        │
+└─────────────────────┬───────────────────────────────────────┘
+                      │
+              ┌───────┴───────┐
+              │   Internet    │
+              │  :3600 open   │
+              └───────────────┘
 ```
 
-## Deploy to GCE VM
+---
 
-### 1. Create VM
+## 📦 Services
+
+| Service | Image | Port | Purpose |
+|---------|-------|------|---------|
+| **Server** | `twentycrm/twenty:latest` | 3600→3000 | API + Frontend + GraphQL |
+| **Worker** | `twentycrm/twenty:latest` | Internal | Background job processing |
+| **Database** | `postgres:16` | 5432 | Persistent data storage |
+| **Redis** | `redis:7` | 6379 | Caching & job queue |
+
+---
+
+## 🔗 API Endpoints
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/` | GET | Frontend (React SPA) |
+| `/healthz` | GET | Health check |
+| `/graphql` | POST | Main data API |
+| `/metadata` | POST | Schema/metadata API |
+| `/admin-panel` | POST | Admin operations |
+| `/rest/*` | CRUD | Auto-generated REST API |
+| `/files` | GET/POST | File uploads/downloads |
+| `/mcp` | POST | AI/MCP protocol |
+
+---
+
+## 🔄 CI/CD Pipeline
+
+```
+Developer pushes to main
+        │
+        ▼
+┌─────────────────────┐
+│   GitHub Actions     │
+│                      │
+│  1. Trigger on push  │
+│  2. SSH into GCE VM  │
+│  3. git pull         │
+│  4. docker pull      │
+│  5. docker up        │
+│  6. Health check     │
+└──────────┬──────────┘
+           │
+           ▼
+┌─────────────────────┐
+│   GCE VM Updated    │
+│   Zero downtime     │
+│   Auto-verified     │
+└─────────────────────┘
+```
+
+**Workflow:** `.github/workflows/deploy.yml`
+
+Every push to `main` automatically:
+1. Connects to the production VM via SSH
+2. Pulls the latest code from this repository
+3. Pulls the latest Twenty CRM Docker image
+4. Restarts all services with zero-downtime
+5. Runs a health check to verify deployment succeeded
+
+---
+
+## 🚀 Quick Start (Local Development)
+
+```bash
+# Clone
+git clone https://github.com/BhaskarJadhav/Twenty-CRM-Deployment-.git
+cd Twenty-CRM-Deployment-
+
+# Configure
+cp .env.example .env
+# Edit .env — set SERVER_URL=http://localhost:3600
+
+# Start
+docker compose up -d
+
+# Verify
+curl http://localhost:3600/healthz
+# → {"status":"ok"}
+
+# Open browser
+# → http://localhost:3600
+```
+
+---
+
+## ☁️ Production Deployment (GCP)
+
+### Prerequisites
+- Google Cloud account with billing enabled
+- Docker installed on local machine
+- GitHub account
+
+### Step 1: Create GCE VM
+
 ```bash
 gcloud compute instances create essora-prod \
   --machine-type=e2-standard-2 \
@@ -33,46 +147,121 @@ gcloud compute instances create essora-prod \
   --tags=http-server,https-server
 ```
 
-### 2. Install Docker on VM
+### Step 2: Install Docker on VM
+
 ```bash
+# SSH into VM
+gcloud compute ssh essora-prod --zone=us-central1-a
+
+# Install Docker
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER
+newgrp docker
 ```
 
-### 3. Clone and start
+### Step 3: Deploy
+
 ```bash
 mkdir ~/app && cd ~/app
 git clone https://github.com/BhaskarJadhav/Twenty-CRM-Deployment-.git .
 cp .env.example .env
-# Edit .env — set SERVER_URL to http://YOUR_VM_IP:3600
+
+# Set SERVER_URL to your VM's external IP
+VM_IP=$(curl -s http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip -H "Metadata-Flavor: Google")
+sed -i "s|SERVER_URL=.*|SERVER_URL=http://${VM_IP}:3600|" .env
+
+# Start all services
 docker compose up -d
 ```
 
-### 4. Open firewall
+### Step 4: Open Firewall
+
 ```bash
 gcloud compute firewall-rules create allow-twenty \
   --allow tcp:3600 \
   --target-tags=http-server
 ```
 
-## CI/CD (GitHub Actions)
+### Step 5: Verify
 
-On push to `main`, the workflow SSHs into the VM and redeploys.
+```bash
+curl http://YOUR_VM_IP:3600/healthz
+# → {"status":"ok","info":{},"error":{},"details":{}}
+```
 
-### Required Secrets (repo → Settings → Secrets → Actions):
+---
 
-| Secret | Value |
-|--------|-------|
-| GCE_HOST | VM external IP |
-| GCE_USER | SSH username |
-| GCE_SSH_KEY | Private SSH key |
+## 🔐 GitHub Actions Secrets
 
-## Endpoints
+| Secret | Description | Example |
+|--------|-------------|---------|
+| `GCE_HOST` | VM external IP | `35.244.61.235` |
+| `GCE_USER` | SSH username | `essora_contactus` |
+| `GCE_PASSWORD` | SSH password | Set via `sudo passwd` on VM |
 
-| URL | Purpose |
-|-----|---------|
-| /healthz | Health check |
-| /graphql | Main data API |
-| /metadata | Schema API |
-| /rest/* | REST API |
-| / | Frontend |
+---
+
+## 🛠️ Operations
+
+### View logs
+```bash
+docker compose logs server --tail 50
+docker compose logs worker --tail 50
+```
+
+### Restart services
+```bash
+docker compose restart server
+```
+
+### Update to latest Twenty version
+```bash
+docker compose pull
+docker compose up -d
+```
+
+### Check disk usage
+```bash
+docker system df
+```
+
+### Full reset (⚠️ deletes all data)
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+---
+
+## 📊 Infrastructure Details
+
+| Component | Specification |
+|-----------|--------------|
+| **Cloud Provider** | Google Cloud Platform |
+| **Compute** | GCE e2-standard-2 (2 vCPU, 8GB RAM) |
+| **OS** | Ubuntu 22.04 LTS |
+| **Container Runtime** | Docker Engine + Compose |
+| **Database** | PostgreSQL 16 (containerized) |
+| **Cache** | Redis 7 (containerized) |
+| **Storage** | Local filesystem (30GB SSD) |
+| **CI/CD** | GitHub Actions |
+| **Deployment Method** | SSH + Docker Compose |
+| **Health Monitoring** | `/healthz` endpoint |
+| **Estimated Cost** | ~$50/month |
+
+---
+
+## 🔮 Future Improvements
+
+- [ ] Add Nginx reverse proxy with SSL (HTTPS)
+- [ ] Custom domain (crm.essora.ai)
+- [ ] Automated backups for PostgreSQL
+- [ ] Monitoring with Cloud Monitoring
+- [ ] Auto-scaling with managed instance groups
+- [ ] Migrate to Cloud Run for zero-cost idle
+
+---
+
+## 📄 License
+
+This deployment configuration is part of the Essora AI platform. Twenty CRM is licensed under [AGPL-3.0](https://github.com/twentyhq/twenty/blob/main/LICENSE).
