@@ -1,0 +1,35 @@
+# Deploy Twenty CRM to GCE VM
+name: Deploy Twenty CRM
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:  # Manual trigger
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.GCE_HOST }}
+          username: ${{ secrets.GCE_USER }}
+          key: ${{ secrets.GCE_SSH_KEY }}
+          script: |
+            cd ~/app
+            
+            # Pull latest code
+            git pull origin main
+            
+            # Pull latest Twenty image and restart
+            docker compose pull
+            docker compose up -d --remove-orphans
+            
+            # Clean up old images
+            docker image prune -f
+            
+            # Wait and verify health
+            echo "Waiting for server to be healthy..."
+            sleep 60
+            curl --fail http://localhost:3600/healthz && echo "✅ Deployed!" || echo "❌ Health check failed"
